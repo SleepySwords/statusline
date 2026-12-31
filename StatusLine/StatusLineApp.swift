@@ -1,14 +1,14 @@
-import SwiftUI
 import AppKit
 import Network
+import SwiftUI
 
 class AppDelegate: NSObject, NSApplicationDelegate {
-    
+
     private let socketPath: String = "/tmp/status_bar.sock"
-    
+
     private var listener: NWListener?
-    private var status: [String:NSStatusItem] = [:]
-    
+    private var status: [String: NSStatusItem] = [:]
+
     private func setupSocket() {
         unlink(socketPath)
 
@@ -17,7 +17,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         do {
             listener = try NWListener(using: parameters)
-            
+
             listener?.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
@@ -28,60 +28,86 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                     break
                 }
             }
-            
+
             listener?.newConnectionHandler = { connection in
                 connection.start(queue: .main)
                 connection.receiveMessage { content, contentContext, isComplete, error in
                     if let content,
-                        let message = String(data: content, encoding: String.Encoding.utf8) {
-                        switch message.first {
-                        case "c":
-                            print("Ok")
-                            let messageSplit = message.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).dropFirst().split(separator: ":")
-                            self.updateTitle(id: String(messageSplit[0]), title: String(messageSplit[1]))
-                        default:
-                            self.sendMessage(connection: connection, message: "Unknown message type\n")
-                        }
+                        let message = String(data: content, encoding: String.Encoding.utf8)
+                    {
+                        handleMessage(conenction: connection, message: message)
                     }
-                    
+
                     connection.cancel()
                 }
             }
-            
+
             listener?.start(queue: .main)
         } catch {
             print("Failed to create listener: \(error)")
         }
     }
-    
+
+    private func handleMessage(conenction: NWConnection, message: String) {
+        switch message.first {
+        case "c":
+            let messageSplit = message.trimmingCharacters(
+                in: CharacterSet.whitespacesAndNewlines
+            ).dropFirst().split(separator: "\0")
+            self.updateTitle(
+                id: String(messageSplit[0]), title: String(messageSplit[1]))
+        case "i":
+            let messageSplit = message.trimmingCharacters(
+                in: CharacterSet.whitespacesAndNewlines
+            ).dropFirst().split(separator: "\0")
+            self.updateImage(
+                id: String(messageSplit[0]), image: String(messageSplit[1]))
+        default:
+            self.sendMessage(
+                connection: connection, message: "Unknown message type\n")
+        }
+
+    }
+
     private func sendMessage(connection: NWConnection, message: String) {
-        connection.send(content: Data(message.utf8),
+        connection.send(
+            content: Data(message.utf8),
             completion: .contentProcessed { error in
                 if let error {
                     print("Send failed: \(error)")
                     return
                 }
-        })
+            })
     }
-    
-    private func createStatus(id: String, title: String) -> NSStatusItem {
+
+    private func createStatus(id: String) -> NSStatusItem {
         let statusItem = NSStatusBar.system.statusItem(
             withLength: NSStatusItem.variableLength
         )
-        statusItem.button?.title = title
-        statusItem.menu = NSMenu(title: title)
+        statusItem.menu = NSMenu(title: "Status Line App")
         let menu = NSMenu()
-        menu.addItem(NSMenuItem(title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        menu.addItem(
+            NSMenuItem(
+                title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
         status[id] = statusItem
-        
+
         return statusItem
     }
-    
+
     private func updateTitle(id: String, title: String) {
-        let ok = status[id] ?? createStatus(id: id, title: title)
-        
-        ok.button?.title = title
+        let status = status[id] ?? createStatus(id: id)
+
+        status.button?.title = title
+    }
+
+    private func updateImage(id: String, image: String) {
+        let status = status[id] ?? createStatus(id: id)
+
+        status.button?.image = NSImage(
+            systemSymbolName: image,
+            accessibilityDescription: image
+        )
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
